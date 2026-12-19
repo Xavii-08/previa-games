@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sala - Previa Games</title>
+  <style>
+    body { margin: 0; font-family: Arial, sans-serif; background: #14101f; color: #fff; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+    .card { background: #241b3a; padding: 24px; border-radius: 16px; width: 90%; max-width: 380px; text-align: center; }
+    .codigo { font-size: 42px; font-weight: bold; letter-spacing: 8px; color: #ff3d81; margin: 8px 0; }
+    .info { opacity: 0.8; margin: 4px 0; }
+    .error { color: #ff7b7b; min-height: 20px; }
+    .pregunta { font-size: 24px; font-weight: bold; margin: 24px 0; line-height: 1.3; }
+    .ganador { font-size: 22px; color: #ffd166; }
+    input { width: 100%; padding: 12px; border-radius: 8px; border: none; font-size: 16px; box-sizing: border-box; }
+    button { width: 100%; margin-top: 12px; padding: 14px; border: none; border-radius: 8px; background: #ff3d81; color: #fff; font-size: 16px; font-weight: bold; cursor: pointer; }
+    button.secundario { background: #3a2d5c; }
+    ul { list-style: none; padding: 0; }
+    li { background: #14101f; margin: 6px 0; padding: 10px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 id="nombre">Cargando...</h2>
+    <p class="info">Código de la sala</p>
+    <div class="codigo" id="codigo"></div>
+    <p class="info" id="juego"></p>
+    <button class="secundario" id="copiar">📋 Copiar enlace</button>
+
+    <div id="pedir-apodo" style="display:none">
+      <h3>¿Cómo te llamas?</h3>
+      <input id="apodo" type="text" placeholder="Tu apodo">
+      <button id="entrar">Entrar a la sala</button>
+      <p class="error" id="error"></p>
+    </div>
+
+    <div id="lobby" style="display:none">
+      <h3>Jugadores (<span id="cantidad">0</span>)</h3>
+      <ul id="jugadores"></ul>
+      <p class="error" id="aviso"></p>
+      <button id="iniciar" style="display:none">▶️ Iniciar juego</button>
+      <p class="info" id="esperando" style="display:none">Esperando que el anfitrión inicie el juego...</p>
+    </div>
+
+    <div id="juego-panel" style="display:none">
+      <p class="info" id="progreso"></p>
+      <div class="pregunta" id="pregunta"></div>
+
+      <div id="responder">
+        <button id="btn-hice">🍻 Yo lo hice</button>
+        <button id="btn-nunca" class="secundario">😇 Yo nunca</button>
+      </div>
+
+      <div id="votar" style="display:none">
+        <p class="info">Elige a una persona:</p>
+        <div id="candidatos"></div>
+      </div>
+
+      <p class="info" id="enviada" style="display:none">✅ Respuesta enviada</p>
+      <p class="info" id="conteo"></p>
+
+      <div id="resultados" style="display:none">
+        <div id="res-respuesta" style="display:none">
+          <h3>🍻 Lo hicieron (<span id="n-hice">0</span>)</h3>
+          <ul id="lista-hice"></ul>
+          <h3>😇 Nunca (<span id="n-nunca">0</span>)</h3>
+          <ul id="lista-nunca"></ul>
+        </div>
+        <div id="res-votacion" style="display:none">
+          <div class="ganador" id="ganador"></div>
+          <ul id="lista-votos"></ul>
+        </div>
+        <p class="info" id="sin-responder"></p>
+      </div>
+
+      <button id="revelar" style="display:none">👀 Mostrar resultados</button>
+      <button id="siguiente" style="display:none">Siguiente ➡️</button>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const codigo = window.location.pathname.split('/')[2].toUpperCase();
+    const socket = io();
+    let anfitrion = '';
+    let miApodo = null;
+
+    function esAnfitrion() {
+      return miApodo === anfitrion;
+    }
+
+    // Muestra una sola "vista" a la vez
+    function mostrar(vista) {
+      ['pedir-apodo', 'lobby', 'juego-panel'].forEach((id) => {
+        document.getElementById(id).style.display = (id === vista) ? 'block' : 'none';
+      });
+    }
+
+    function llenarLista(id, nombres) {
+      const ul = document.getElementById(id);
+      ul.innerHTML = '';
+      nombres.forEach((n) => {
+        const li = document.createElement('li');
+        li.textContent = n;
+        ul.appendChild(li);
+      });
+    }
+
+    // Crea un botón por cada candidato para votar
+    function armarCandidatos(lista) {
+      const contenedor = document.getElementById('candidatos');
+      contenedor.innerHTML = '';
+      lista.forEach((nombre) => {
+        const boton = document.createElement('button');
+        boton.className = 'secundario';
+        boton.textContent = nombre;
+        boton.addEventListener('click', () => enviarRespuesta(nombre));
+        contenedor.appendChild(boton);
+      });
+    }
+
+    function unirse(apodo) {
+      socket.emit('unirse', { codigo: codigo, apodo: apodo });
+    }
+
+    function enviarRespuesta(opcion) {
+      socket.emit('responder', opcion);
+      document.getElementById('responder').style.display = 'none';
+      document.getElementById('votar').style.display = 'none';
+      document.getElementById('enviada').style.display = 'block';
+    }
+
+    // Si se corta la conexión (por ejemplo, se bloquea el celular), volvemos a entrar
+    socket.on('connect', () => {
+      if (miApodo) unirse(miApodo);
+    });
+
+    socket.on('unido', (datos) => {
+      miApodo = datos.apodo;
+      sessionStorage.setItem('apodo', datos.apodo);
+      document.getElementById('aviso').textContent = '';
+      document.getElementById('iniciar').style.display = esAnfitrion() ? 'block' : 'none';
+      document.getElementById('esperando').style.display = esAnfitrion() ? 'none' : 'block';
+      mostrar('lobby');
+    });
+
+    socket.on('error-sala', (mensaje) => {
+      document.getElementById('error').textContent = mensaje;
+      mostrar('pedir-apodo');
+    });
+
+    socket.on('aviso', (mensaje) => {
+      document.getElementById('aviso').textContent = mensaje;
+    });
+
+    socket.on('jugadores', (lista) => {
+      const ul = document.getElementById('jugadores');
+      ul.innerHTML = '';
+      lista.forEach((j) => {
+        const li = document.createElement('li');
+        li.textContent = (j === anfitrion ? '👑 ' : '') + j;
+        ul.appendChild(li);
+      });
+      document.getElementById('cantidad').textContent = lista.length;
+    });
+
+    socket.on('pregunta', (datos) => {
+      document.getElementById('progreso').textContent = 'Pregunta ' + datos.numero + ' de ' + datos.total;
+      document.getElementById('pregunta').textContent = datos.texto;
+
+      document.getElementById('responder').style.display = datos.tipo === 'respuesta' ? 'block' : 'none';
+      document.getElementById('votar').style.display = datos.tipo === 'votacion' ? 'block' : 'none';
+      if (datos.tipo === 'votacion') {
+        armarCandidatos(datos.candidatos);
+      }
+
+      document.getElementById('enviada').style.display = 'none';
+      document.getElementById('conteo').style.display = 'block';
+      document.getElementById('resultados').style.display = 'none';
+      document.getElementById('revelar').style.display = esAnfitrion() ? 'block' : 'none';
+      document.getElementById('siguiente').style.display = 'none';
+      mostrar('juego-panel');
+    });
+
+    socket.on('conteo', (datos) => {
+      document.getElementById('conteo').textContent =
+        'Respondieron ' + datos.respondieron + ' de ' + datos.total;
+    });
+
+    socket.on('resultados', (datos) => {
+      if (datos.tipo === 'votacion') {
+        document.getElementById('res-respuesta').style.display = 'none';
+        document.getElementById('res-votacion').style.display = 'block';
+
+        let titulo = '';
+        if (datos.ganadores.length === 0) {
+          titulo = 'Nadie recibió votos 🤷';
+        } else if (datos.ganadores.length === 1) {
+          titulo = '🏆 ' + datos.ganadores[0];
+        } else {
+          titulo = '🤝 Empate: ' + datos.ganadores.join(', ');
+        }
+        document.getElementById('ganador').textContent = titulo;
+
+        const ul = document.getElementById('lista-votos');
+        ul.innerHTML = '';
+        datos.ranking.forEach((r) => {
+          const li = document.createElement('li');
+          const marca = datos.ganadores.includes(r.nombre) ? '🏆 ' : '';
+          li.textContent = marca + r.nombre + ' — ' + r.votos + (r.votos === 1 ? ' voto' : ' votos');
+          ul.appendChild(li);
+        });
+      } else {
+        document.getElementById('res-votacion').style.display = 'none';
+        document.getElementById('res-respuesta').style.display = 'block';
+        llenarLista('lista-hice', datos.hicieron);
+        llenarLista('lista-nunca', datos.nunca);
+        document.getElementById('n-hice').textContent = datos.hicieron.length;
+        document.getElementById('n-nunca').textContent = datos.nunca.length;
+      }
+
+      document.getElementById('sin-responder').textContent =
+        datos.sinResponder.length > 0 ? 'Sin responder: ' + datos.sinResponder.join(', ') : '';
+
+      document.getElementById('responder').style.display = 'none';
+      document.getElementById('votar').style.display = 'none';
+      document.getElementById('enviada').style.display = 'none';
+      document.getElementById('conteo').style.display = 'none';
+      document.getElementById('resultados').style.display = 'block';
+      document.getElementById('revelar').style.display = 'none';
+      document.getElementById('siguiente').style.display = esAnfitrion() ? 'block' : 'none';
+    });
+
+    socket.on('fin', () => {
+      document.getElementById('aviso').textContent = '¡Se acabaron las preguntas! 🎉 Pueden jugar otra vez.';
+      mostrar('lobby');
+    });
+
+    document.getElementById('entrar').addEventListener('click', () => {
+      const apodo = document.getElementById('apodo').value.trim();
+      document.getElementById('error').textContent = '';
+      unirse(apodo);
+    });
+
+    document.getElementById('iniciar').addEventListener('click', () => {
+      socket.emit('iniciar');
+    });
+
+    document.getElementById('btn-hice').addEventListener('click', () => {
+      enviarRespuesta('hice');
+    });
+
+    document.getElementById('btn-nunca').addEventListener('click', () => {
+      enviarRespuesta('nunca');
+    });
+
+    document.getElementById('revelar').addEventListener('click', () => {
+      socket.emit('revelar');
+    });
+
+    document.getElementById('siguiente').addEventListener('click', () => {
+      socket.emit('siguiente');
+    });
+
+    document.getElementById('copiar').addEventListener('click', () => {
+      navigator.clipboard.writeText(window.location.href);
+      document.getElementById('copiar').textContent = '✅ ¡Enlace copiado!';
+    });
+
+    async function iniciar() {
+      const respuesta = await fetch('/api/salas/' + codigo);
+      if (!respuesta.ok) {
+        document.getElementById('nombre').textContent = 'Sala no encontrada 😕';
+        return;
+      }
+      const sala = await respuesta.json();
+      anfitrion = sala.anfitrion;
+      document.getElementById('nombre').textContent = sala.nombre;
+      document.getElementById('codigo').textContent = codigo;
+      document.getElementById('juego').textContent = 'Juego: ' + sala.juego;
+
+      const guardado = sessionStorage.getItem('apodo');
+      if (guardado) {
+        unirse(guardado);
+      } else {
+        mostrar('pedir-apodo');
+      }
+    }
+
+    iniciar();
+  </script>
+</body>
+</html>
