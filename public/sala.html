@@ -9,9 +9,11 @@
     .card { background: #241b3a; padding: 24px; border-radius: 16px; width: 90%; max-width: 380px; text-align: center; }
     .codigo { font-size: 42px; font-weight: bold; letter-spacing: 8px; color: #ff3d81; margin: 8px 0; }
     .info { opacity: 0.8; margin: 4px 0; }
+    .chico { font-size: 12px; }
     .error { color: #ff7b7b; min-height: 20px; }
     .pregunta { font-size: 24px; font-weight: bold; margin: 24px 0; line-height: 1.3; }
     .ganador { font-size: 22px; color: #ffd166; }
+    .toman { margin-top: 12px; font-weight: bold; color: #ffd166; }
     input { width: 100%; padding: 12px; border-radius: 8px; border: none; font-size: 16px; box-sizing: border-box; }
     button { width: 100%; margin-top: 12px; padding: 14px; border: none; border-radius: 8px; background: #ff3d81; color: #fff; font-size: 16px; font-weight: bold; cursor: pointer; }
     button.secundario { background: #3a2d5c; }
@@ -40,6 +42,7 @@
       <p class="error" id="aviso"></p>
       <button id="iniciar" style="display:none">▶️ Iniciar juego</button>
       <p class="info" id="esperando" style="display:none">Esperando que el anfitrión inicie el juego...</p>
+      <p class="info chico" id="responsable" style="display:none">Tomen con responsabilidad. Nadie está obligado a beber. Si vas a manejar, no tomes.</p>
     </div>
 
     <div id="juego-panel" style="display:none">
@@ -71,6 +74,7 @@
           <ul id="lista-votos"></ul>
         </div>
         <p class="info" id="sin-responder"></p>
+        <p class="toman" id="toman"></p>
       </div>
 
       <button id="revelar" style="display:none">👀 Mostrar resultados</button>
@@ -222,6 +226,15 @@
       document.getElementById('sin-responder').textContent =
         datos.sinResponder.length > 0 ? 'Sin responder: ' + datos.sinResponder.join(', ') : '';
 
+      // Quién toma (solo si no es modo sin alcohol)
+      const tomanEl = document.getElementById('toman');
+      if (!datos.sinAlcohol && datos.toman.length > 0) {
+        tomanEl.textContent = '🍻 Toman ' + datos.tragos +
+          (datos.tragos === 1 ? ' trago' : ' tragos') + ': ' + datos.toman.join(', ');
+      } else {
+        tomanEl.textContent = '';
+      }
+
       document.getElementById('responder').style.display = 'none';
       document.getElementById('votar').style.display = 'none';
       document.getElementById('enviada').style.display = 'none';
@@ -277,7 +290,12 @@
       anfitrion = sala.anfitrion;
       document.getElementById('nombre').textContent = sala.nombre;
       document.getElementById('codigo').textContent = codigo;
-      document.getElementById('juego').textContent = 'Juego: ' + sala.juego;
+
+      const detalle = sala.sinAlcohol
+        ? 'Sin alcohol'
+        : sala.tragos + (sala.tragos === 1 ? ' trago' : ' tragos') + ' de penitencia';
+      document.getElementById('juego').textContent = 'Juego: ' + sala.juego + ' · ' + detalle;
+      document.getElementById('responsable').style.display = sala.sinAlcohol ? 'none' : 'block';
 
       const guardado = sessionStorage.getItem('apodo');
       if (guardado) {
