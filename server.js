@@ -56,9 +56,14 @@ function datosConteo(sala) {
   return { respondieron: respondieron, total: sala.jugadores.length };
 }
 
-// Arma los resultados según el tipo de juego
+// Arma los resultados según el tipo de juego, incluyendo quién toma
 function datosResultados(sala) {
   const sinResponder = sala.jugadores.filter(j => !sala.respuestas[j]);
+  const base = {
+    sinResponder: sinResponder,
+    tragos: sala.tragos,
+    sinAlcohol: sala.sinAlcohol
+  };
 
   if (sala.tipo === 'votacion') {
     const votos = new Map();
@@ -73,14 +78,22 @@ function datosResultados(sala) {
     const ganadores = maximo > 0
       ? ranking.filter(r => r.votos === maximo).map(r => r.nombre)
       : [];
-    return { tipo: 'votacion', ranking: ranking, ganadores: ganadores, sinResponder: sinResponder };
+    return {
+      ...base,
+      tipo: 'votacion',
+      ranking: ranking,
+      ganadores: ganadores,
+      toman: sala.sinAlcohol ? [] : ganadores
+    };
   }
 
+  const hicieron = sala.jugadores.filter(j => sala.respuestas[j] === 'hice');
   return {
+    ...base,
     tipo: 'respuesta',
-    hicieron: sala.jugadores.filter(j => sala.respuestas[j] === 'hice'),
+    hicieron: hicieron,
     nunca: sala.jugadores.filter(j => sala.respuestas[j] === 'nunca'),
-    sinResponder: sinResponder
+    toman: sala.sinAlcohol ? [] : hicieron
   };
 }
 
@@ -104,6 +117,11 @@ app.post('/api/salas', (req, res) => {
   if (!sala || !apodo) {
     return res.status(400).json({ error: 'Faltan datos' });
   }
+
+  // Cantidad de tragos: entre 1 y 3 (por defecto 1)
+  const tragos = Math.min(3, Math.max(1, parseInt(req.body.tragos, 10) || 1));
+  const sinAlcohol = req.body.sinAlcohol === true;
+
   let codigo = generarCodigo();
   while (salas[codigo]) {
     codigo = generarCodigo();
@@ -112,6 +130,8 @@ app.post('/api/salas', (req, res) => {
     nombre: sala,
     juego: juego,
     anfitrion: apodo,
+    tragos: tragos,
+    sinAlcohol: sinAlcohol,
     jugadores: [],
     estado: 'esperando',
     tipo: '',
@@ -134,6 +154,8 @@ app.get('/api/salas/:codigo', (req, res) => {
     nombre: sala.nombre,
     juego: sala.juego,
     anfitrion: sala.anfitrion,
+    tragos: sala.tragos,
+    sinAlcohol: sala.sinAlcohol,
     jugadores: sala.jugadores
   });
 });
